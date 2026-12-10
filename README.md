@@ -74,3 +74,9 @@ make build-release
 It writes the binary to `target/x86_64-unknown-linux-musl/release/walt` (the `x86_64-unknown-linux-musl`
 target of Rust is needed: `rustup target add x86_64-unknown-linux-musl`). `make test` runs the tests, `make run` starts
 the server with the `walt.conf.json` of the working directory.
+`make check-updates` lists the dependencies that have a newer version (it needs `cargo-edit`).
+
+The binary of each version is in the [releases](https://github.com/optionfactory/walt/releases), as
+`walt-linux-amd64-musl` with its `SHA256SUMS`: `make publish-github` builds it and publishes it as the version in
+`Cargo.toml`. It verifies the server of Google against the certificate authorities of the system it runs on, so a
+container that runs it needs them (`ca-certificates` on Debian).
