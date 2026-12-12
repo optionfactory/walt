@@ -14,14 +14,14 @@ pub struct AppState {
     pub config: Config,
     pub http_client: reqwest::Client,
     /// Signs the session cookies; new at every start, which signs everyone out.
-    pub session_key: ring::hmac::Key,
+    pub session_key: aws_lc_rs::hmac::Key,
     /// One publication at a time.
     pub publishing: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
     pub fn new(config: Config) -> anyhow::Result<Self> {
-        let session_key = ring::hmac::Key::generate(ring::hmac::HMAC_SHA256, &ring::rand::SystemRandom::new())
+        let session_key = aws_lc_rs::hmac::Key::generate(aws_lc_rs::hmac::HMAC_SHA256, &aws_lc_rs::rand::SystemRandom::new())
             .map_err(|_| anyhow::anyhow!("No randomness for the session key"))?;
         Ok(Self {
             config,
@@ -84,7 +84,7 @@ async fn add_security_headers(request: axum::extract::Request, next: middleware:
     };
     let hashes: String = inline_scripts(&String::from_utf8_lossy(&bytes))
         .map(|script| {
-            let digest = ring::digest::digest(&ring::digest::SHA256, script.as_bytes());
+            let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, script.as_bytes());
             format!(" 'sha256-{}'", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, digest))
         })
         .collect();
