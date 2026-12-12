@@ -7,14 +7,23 @@ mod publication;
 mod serve;
 
 use anyhow::{Context, Result};
+use clap::Parser;
 use config::Config;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
+#[derive(Parser)]
+#[command(version, about = "Serves a static site behind a Google login, replaced by a publication with a token")]
+struct Cli {
+    /// The configuration file
+    #[arg(default_value = "walt.conf.json")]
+    file: String,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    let file = std::env::args().nth(1).unwrap_or_else(|| "walt.conf.json".to_string());
+    let file = Cli::parse().file;
     // it holds the login secret and the publish token: the group may read it, nobody else
     let mode = fs::metadata(&file).with_context(|| format!("Failed to read '{file}'"))?.permissions().mode();
     if mode & 0o007 != 0 {

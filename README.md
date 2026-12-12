@@ -12,7 +12,8 @@ goes behind a reverse proxy that terminates TLS. What it holds, who can do what 
 
 ## Configuration
 
-`walt [configuration file]`; the file defaults to `walt.conf.json` in the working directory:
+`walt [configuration file]`; the file defaults to `walt.conf.json` in the working directory (`walt --version` prints
+the version, `walt --help` the usage):
 
 ```json
 {
