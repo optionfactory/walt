@@ -167,73 +167,90 @@ mod tests {
         builder.into_inner().unwrap().finish().unwrap()
     }
 
-    async fn served(data_dir: &Path) -> (String, reqwest::Client) {
+    async fn served(data_dir: &Path) -> String {
         let config = serde_json::from_value(serde_json::json!({ "data_dir": data_dir, "publish_token": "the token" })).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(axum::serve(listener, crate::serve::router(Arc::new(AppState::new(config).unwrap()))).into_future());
-        (url, reqwest::Client::new())
+        url
+    }
+
+    fn http_client() -> ureq::Agent {
+        ureq::Agent::config_builder().http_status_as_error(false).build().into()
     }
 
     #[tokio::test]
     async fn a_publication_with_the_token_replaces_the_whole_site() {
         let data_dir = tempfile::TempDir::new().unwrap();
-        let (url, http) = served(data_dir.path()).await;
-        let publish = |token: &'static str, entries: &[(&str, tar::EntryType, &str)]| {
-            http.put(format!("{url}/api/site")).bearer_auth(token).body(archive(entries)).send()
-        };
-        let page = |path: &str| http.get(format!("{url}{path}")).send();
-        let file = tar::EntryType::Regular;
+        let url = served(data_dir.path()).await;
+        let sites_dir = data_dir.path().join("sites");
 
-        let without_the_token = publish("another token", &[("./index.html", file, "stolen")]).await.unwrap();
-        let first = publish("the token", &[("./index.html", file, "first"), ("./old/page.html", file, "old")])
-            .await
-            .unwrap();
-        let first_index = page("/index.html").await.unwrap().text().await.unwrap();
-        for _ in 0..3 {
-            publish("the token", &[("./", tar::EntryType::Directory, ""), ("./index.html", file, "last")])
-                .await
-                .unwrap();
-        }
+        tokio::task::spawn_blocking(move || {
+            let http = http_client();
+            let publish = |token: &str, entries: &[(&str, tar::EntryType, &str)]| {
+                http.put(&format!("{url}/api/site"))
+                    .header("Authorization", &format!("Bearer {token}"))
+                    .send(&archive(entries)[..])
+                    .unwrap()
+            };
+            let page = |path: &str| http.get(&format!("{url}{path}")).call().unwrap();
+            let file = tar::EntryType::Regular;
 
-        assert_eq!((without_the_token.status(), first.status()), (StatusCode::UNAUTHORIZED, StatusCode::OK));
-        assert_eq!(first_index, "first");
-        assert_eq!(page("/").await.unwrap().text().await.unwrap(), "last");
-        assert_eq!(page("/old/page.html").await.unwrap().status(), StatusCode::NOT_FOUND);
-        assert_eq!(fs::read_dir(data_dir.path().join("sites")).unwrap().count(), 2);
+            let without_the_token = publish("another token", &[("./index.html", file, "stolen")]);
+            let first = publish("the token", &[("./index.html", file, "first"), ("./old/page.html", file, "old")]);
+            let first_index = page("/index.html").body_mut().read_to_string().unwrap();
+            for _ in 0..3 {
+                publish("the token", &[("./", tar::EntryType::Directory, ""), ("./index.html", file, "last")]);
+            }
+
+            assert_eq!((without_the_token.status(), first.status()), (StatusCode::UNAUTHORIZED, StatusCode::OK));
+            assert_eq!(first_index, "first");
+            assert_eq!(page("/").body_mut().read_to_string().unwrap(), "last");
+            assert_eq!(page("/old/page.html").status(), StatusCode::NOT_FOUND);
+            assert_eq!(fs::read_dir(&sites_dir).unwrap().count(), 2);
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn an_archive_that_writes_outside_the_site_or_links_out_of_it_is_refused_whole() {
         let data_dir = tempfile::TempDir::new().unwrap();
-        let (url, http) = served(data_dir.path()).await;
-        let publish = |entries: &[(&str, tar::EntryType, &str)]| http.put(format!("{url}/api/site")).bearer_auth("the token").body(archive(entries)).send();
-        let file = tar::EntryType::Regular;
-        publish(&[("index.html", file, "published")]).await.unwrap();
+        let url = served(data_dir.path()).await;
+        let root = data_dir.path().to_path_buf();
 
-        let refused = [
-            publish(&[("index.html", file, "new"), ("../outside.html", file, "x")]).await.unwrap().status(),
-            publish(&[("index.html", file, "new"), ("/tmp/outside.html", file, "x")])
-                .await
-                .unwrap()
-                .status(),
-            publish(&[("index.html", file, "new"), ("passwd", tar::EntryType::Symlink, "/etc/passwd")])
-                .await
-                .unwrap()
-                .status(),
-            publish(&[("page.html", file, "a site without its first page")]).await.unwrap().status(),
-            http.put(format!("{url}/api/site"))
-                .bearer_auth("the token")
-                .body("not an archive")
-                .send()
-                .await
-                .unwrap()
-                .status(),
-        ];
+        tokio::task::spawn_blocking(move || {
+            let http = http_client();
+            let publish = |entries: &[(&str, tar::EntryType, &str)]| {
+                http.put(&format!("{url}/api/site"))
+                    .header("Authorization", "Bearer the token")
+                    .send(&archive(entries)[..])
+                    .unwrap()
+            };
+            let file = tar::EntryType::Regular;
+            publish(&[("index.html", file, "published")]);
 
-        assert_eq!(refused, [StatusCode::BAD_REQUEST; 5]);
-        assert_eq!(http.get(format!("{url}/index.html")).send().await.unwrap().text().await.unwrap(), "published");
-        assert!(!data_dir.path().join("outside.html").exists() && !data_dir.path().join("sites/outside.html").exists());
-        assert_eq!(fs::read_dir(data_dir.path().join("sites")).unwrap().count(), 1);
+            let refused = [
+                publish(&[("index.html", file, "new"), ("../outside.html", file, "x")]).status(),
+                publish(&[("index.html", file, "new"), ("/tmp/outside.html", file, "x")]).status(),
+                publish(&[("index.html", file, "new"), ("passwd", tar::EntryType::Symlink, "/etc/passwd")]).status(),
+                publish(&[("page.html", file, "a site without its first page")]).status(),
+                http.put(&format!("{url}/api/site"))
+                    .header("Authorization", "Bearer the token")
+                    .send("not an archive")
+                    .unwrap()
+                    .status(),
+            ];
+
+            assert_eq!(refused, [StatusCode::BAD_REQUEST; 5]);
+            assert_eq!(
+                http.get(&format!("{url}/index.html")).call().unwrap().body_mut().read_to_string().unwrap(),
+                "published"
+            );
+            assert!(!root.join("outside.html").exists() && !root.join("sites/outside.html").exists());
+            assert_eq!(fs::read_dir(root.join("sites")).unwrap().count(), 1);
+        })
+        .await
+        .unwrap();
     }
 }

@@ -6,13 +6,13 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0"
+aws-lc-rs = "1.20"
 axum = "0.8"
 base64 = "0.23"
 clap = { version = "4.6", features = ["derive"] }
 flate2 = "1.1"
 jiff = "1.1"
-reqwest = { version = "0.13", features = ["json", "form"] }
-aws-lc-rs = "1.20"
+oidc-login = { git = "https://github.com/optionfactory/oidc-login", tag = "v0.1.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tar = "0.4"
@@ -21,3 +21,4 @@ tower-http = { version = "0.7", features = ["fs"] }
 
 [dev-dependencies]
 tempfile = "3.27"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }

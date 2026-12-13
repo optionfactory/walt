@@ -1,8 +1,7 @@
-//! Serves a static site, generated elsewhere, behind a Google login, and replaces it with the site a publication
+//! Serves a static site, generated elsewhere, behind an OIDC login, and replaces it with the site a publication
 //! brings.
 
 mod config;
-mod login;
 mod publication;
 mod serve;
 
@@ -14,7 +13,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(version, about = "Serves a static site behind a Google login, replaced by a publication with a token")]
+#[command(version, about = "Serves a static site behind an OIDC login, replaced by a publication with a token")]
 struct Cli {
     /// The configuration file
     #[arg(default_value = "walt.conf.json")]
